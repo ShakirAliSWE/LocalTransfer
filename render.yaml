@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: localtransfer-signaling
+    runtime: node
+    plan: free
+    rootDir: apps/signaling
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
