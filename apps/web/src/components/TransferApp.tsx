@@ -2,7 +2,6 @@
 
 import {
   HttpSignalingClient,
-  SignalingClient,
   acceptIncomingOffer,
   loadOrCreateDevice,
   sendFiles,
@@ -14,20 +13,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { downloadBlob, formatBytes, playReceiveSound, unlockAudio } from "@/lib/notify";
 
-type AnySignaling = SignalingClient | HttpSignalingClient;
-
-/** Default: same-origin HTTP (Vercel-friendly). Optional: ws:// or wss:// for separate signaling. */
-function createSignaling(
-  device: { id: string; name: string },
-  handlers: ConstructorParameters<typeof HttpSignalingClient>[2],
-): AnySignaling {
-  const url = process.env.NEXT_PUBLIC_SIGNALING_URL?.trim();
-  if (url && (url.startsWith("ws://") || url.startsWith("wss://"))) {
-    return new SignalingClient(url, device, handlers);
-  }
-  return new HttpSignalingClient("/api/signaling", device, handlers);
-}
-
 export function TransferApp() {
   const [device, setDevice] = useState<{ id: string; name: string } | null>(null);
   const [connected, setConnected] = useState(false);
@@ -38,7 +23,7 @@ export function TransferApp() {
   const [receivePulse, setReceivePulse] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const signalingRef = useRef<AnySignaling | null>(null);
+  const signalingRef = useRef<HttpSignalingClient | null>(null);
   const answerWaiters = useRef(
     new Map<string, { resolve: (sdp: string) => void; reject: (err: Error) => void }>(),
   );
@@ -139,7 +124,7 @@ export function TransferApp() {
     const identity = loadOrCreateDevice();
     setDevice(identity);
 
-    const client = createSignaling(identity, {
+    const client = new HttpSignalingClient("/api/signaling", identity, {
       onOpen: () => setConnected(true),
       onClose: () => setConnected(false),
       onPeers: (next) => {

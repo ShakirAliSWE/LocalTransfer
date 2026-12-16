@@ -1,5 +1,9 @@
-import type { AnswerMessage, OfferMessage, PeerInfo } from "./types";
-import type { SignalingHandlers } from "./signaling";
+import type {
+  AnswerMessage,
+  OfferMessage,
+  PeerInfo,
+  SignalingHandlers,
+} from "./types";
 
 type PollResponse = {
   peers: PeerInfo[];

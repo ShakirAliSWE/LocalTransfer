@@ -3,17 +3,6 @@ export type PeerInfo = {
   name: string;
 };
 
-export type JoinMessage = {
-  type: "join";
-  id: string;
-  name: string;
-};
-
-export type PeersMessage = {
-  type: "peers";
-  peers: PeerInfo[];
-};
-
 export type OfferMessage = {
   type: "offer";
   sessionId: string;
@@ -30,17 +19,14 @@ export type AnswerMessage = {
   sdp: string;
 };
 
-export type LeaveMessage = {
-  type: "leave";
-  id: string;
+export type SignalingHandlers = {
+  onPeers: (peers: PeerInfo[]) => void;
+  onOffer: (message: OfferMessage) => void;
+  onAnswer: (message: AnswerMessage) => void;
+  onOpen?: () => void;
+  onClose?: () => void;
+  onError?: (error: Event) => void;
 };
-
-export type SignalingMessage =
-  | JoinMessage
-  | PeersMessage
-  | OfferMessage
-  | AnswerMessage
-  | LeaveMessage;
 
 export type FileMeta = {
   id: string;

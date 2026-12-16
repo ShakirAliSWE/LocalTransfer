@@ -2,13 +2,10 @@
   "name": "localtransfer",
   "private": true,
   "scripts": {
-    "dev": "concurrently -n signaling,web -c teal,cyan \"pnpm --filter @localtransfer/signaling dev\" \"pnpm --filter @localtransfer/web dev\"",
+    "dev": "pnpm --filter @localtransfer/web dev",
     "build": "pnpm --filter @localtransfer/web build",
-    "dev:web": "pnpm --filter @localtransfer/web dev",
-    "dev:signaling": "pnpm --filter @localtransfer/signaling dev"
-  },
-  "devDependencies": {
-    "concurrently": "^9.1.2"
+    "start": "pnpm --filter @localtransfer/web start",
+    "lint": "pnpm --filter @localtransfer/web lint"
   },
   "packageManager": "pnpm@10.12.1",
   "engines": {
