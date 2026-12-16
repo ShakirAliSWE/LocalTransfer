@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { OfferMessage } from "@localtransfer/core";
+import type { OfferMessage } from "@/lib/core";
 import { enqueueOffer, signalingConfigured } from "@/lib/signaling-store";
 
 export const runtime = "nodejs";

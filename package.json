@@ -1,13 +1,30 @@
 {
   "name": "localtransfer",
+  "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "pnpm --filter @localtransfer/web dev",
-    "build": "pnpm --filter @localtransfer/web build",
-    "start": "pnpm --filter @localtransfer/web start",
-    "lint": "pnpm --filter @localtransfer/web lint"
+    "dev": "next dev --turbopack --hostname 0.0.0.0",
+    "build": "next build",
+    "start": "next start --hostname 0.0.0.0",
+    "lint": "eslint"
   },
-  "packageManager": "pnpm@10.12.1",
+  "dependencies": {
+    "@upstash/redis": "^1.41.1",
+    "next": "15.5.31",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3",
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "15.5.31",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  },
   "engines": {
     "node": ">=20"
   }

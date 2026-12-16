@@ -9,7 +9,7 @@ import {
   type PeerInfo,
   type TransferProgress,
   type TransferState,
-} from "@localtransfer/core";
+} from "@/lib/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { downloadBlob, formatBytes, playReceiveSound, unlockAudio } from "@/lib/notify";
 

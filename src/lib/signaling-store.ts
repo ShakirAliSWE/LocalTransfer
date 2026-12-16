@@ -1,5 +1,5 @@
 import { Redis } from "@upstash/redis";
-import type { AnswerMessage, OfferMessage, PeerInfo } from "@localtransfer/core";
+import type { AnswerMessage, OfferMessage, PeerInfo } from "@/lib/core";
 
 const PEER_TTL_SEC = 12;
 const MSG_TTL_SEC = 60;
