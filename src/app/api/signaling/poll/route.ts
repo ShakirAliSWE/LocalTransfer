@@ -1,11 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  dequeueAnswers,
-  dequeueOffers,
-  listPeers,
-  signalingConfigured,
-  upsertPeer,
-} from "@/lib/signaling-store";
+import { pollMailbox, signalingConfigured } from "@/lib/signaling-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,23 +9,24 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "not configured" }, { status: 503 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const id = searchParams.get("id");
-  if (!id) {
-    return NextResponse.json({ error: "id required" }, { status: 400 });
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    const name = searchParams.get("name") || "Device";
+    if (!id) {
+      return NextResponse.json({ error: "id required" }, { status: 400 });
+    }
+
+    const mailbox = await pollMailbox(id, name);
+    return NextResponse.json(mailbox);
+  } catch (error) {
+    console.error("[signaling/poll]", error);
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error ? error.message : "Signaling poll failed",
+      },
+      { status: 500 },
+    );
   }
-
-  // Refresh TTL while polling so the peer stays visible
-  const name = searchParams.get("name");
-  if (name) {
-    await upsertPeer(id, name);
-  }
-
-  const [peers, offers, answers] = await Promise.all([
-    listPeers(),
-    dequeueOffers(id),
-    dequeueAnswers(id),
-  ]);
-
-  return NextResponse.json({ peers, offers, answers });
 }

@@ -1,11 +1,13 @@
 import { Redis } from "@upstash/redis";
 import type { AnswerMessage, OfferMessage, PeerInfo } from "@/lib/core";
 
-const PEER_TTL_SEC = 12;
+const PEER_TTL_MS = 15_000;
 const MSG_TTL_SEC = 60;
 
+type PresenceMap = Record<string, { name: string; exp: number }>;
+
 type MemoryBox = {
-  peers: Map<string, { name: string; expires: number }>;
+  peers: PresenceMap;
   offers: Map<string, OfferMessage[]>;
   answers: Map<string, AnswerMessage[]>;
 };
@@ -14,7 +16,7 @@ function memory(): MemoryBox {
   const g = globalThis as typeof globalThis & { __ltSignal?: MemoryBox };
   if (!g.__ltSignal) {
     g.__ltSignal = {
-      peers: new Map(),
+      peers: {},
       offers: new Map(),
       answers: new Map(),
     };
@@ -22,22 +24,30 @@ function memory(): MemoryBox {
   return g.__ltSignal;
 }
 
+let redisClient: Redis | null | undefined;
+
 function redis(): Redis | null {
+  if (redisClient !== undefined) return redisClient;
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  return new Redis({ url, token });
+  if (!url || !token) {
+    redisClient = null;
+    return null;
+  }
+  redisClient = new Redis({ url, token });
+  return redisClient;
 }
 
-function prunePeers(box: MemoryBox): void {
+function prunePresence(peers: PresenceMap): PresenceMap {
   const now = Date.now();
-  for (const [id, peer] of box.peers) {
-    if (peer.expires < now) box.peers.delete(id);
+  const next: PresenceMap = {};
+  for (const [id, peer] of Object.entries(peers)) {
+    if (peer.exp > now) next[id] = peer;
   }
+  return next;
 }
 
 export function signalingConfigured(): boolean {
-  // Local/memory always works for `next dev`. Production needs Redis.
   if (process.env.NODE_ENV !== "production") return true;
   return Boolean(
     process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN,
@@ -45,62 +55,56 @@ export function signalingConfigured(): boolean {
 }
 
 export function usingRedis(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN,
-  );
+  return redis() !== null;
 }
 
-export async function upsertPeer(id: string, name: string): Promise<void> {
+/** One round-trip presence touch + peer list. */
+export async function touchAndListPeers(
+  id: string,
+  name: string,
+): Promise<PeerInfo[]> {
   const r = redis();
+  const now = Date.now();
+
   if (r) {
-    await r.set(`lt:peer:${id}`, name, { ex: PEER_TTL_SEC });
-    await r.sadd("lt:peers", id);
-    return;
+    const raw = await r.get<PresenceMap | string>("lt:presence");
+    let peers: PresenceMap =
+      typeof raw === "string"
+        ? (JSON.parse(raw) as PresenceMap)
+        : raw && typeof raw === "object"
+          ? raw
+          : {};
+    peers = prunePresence(peers);
+    peers[id] = { name, exp: now + PEER_TTL_MS };
+    await r.set("lt:presence", peers, { ex: 30 });
+    return Object.entries(peers)
+      .filter(([peerId]) => peerId !== id)
+      .map(([peerId, peer]) => ({ id: peerId, name: peer.name }));
   }
+
   const box = memory();
-  box.peers.set(id, { name, expires: Date.now() + PEER_TTL_SEC * 1000 });
+  box.peers = prunePresence(box.peers);
+  box.peers[id] = { name, exp: now + PEER_TTL_MS };
+  return Object.entries(box.peers)
+    .filter(([peerId]) => peerId !== id)
+    .map(([peerId, peer]) => ({ id: peerId, name: peer.name }));
 }
 
 export async function removePeer(id: string): Promise<void> {
   const r = redis();
   if (r) {
-    await r.del(`lt:peer:${id}`);
-    await r.srem("lt:peers", id);
+    const raw = await r.get<PresenceMap | string>("lt:presence");
+    let peers: PresenceMap =
+      typeof raw === "string"
+        ? (JSON.parse(raw) as PresenceMap)
+        : raw && typeof raw === "object"
+          ? raw
+          : {};
+    delete peers[id];
+    await r.set("lt:presence", peers, { ex: 30 });
     return;
   }
-  memory().peers.delete(id);
-}
-
-export async function listPeers(): Promise<PeerInfo[]> {
-  const r = redis();
-  if (r) {
-    const ids = await r.smembers("lt:peers");
-    if (!ids.length) return [];
-    const peers: PeerInfo[] = [];
-    const stale: string[] = [];
-    const pipeline = r.pipeline();
-    for (const id of ids) pipeline.get(`lt:peer:${id}`);
-    const values = await pipeline.exec();
-    ids.forEach((id, i) => {
-      const name = values[i];
-      if (typeof name === "string" && name) {
-        peers.push({ id, name });
-      } else {
-        stale.push(id);
-      }
-    });
-    if (stale.length) {
-      await r.srem("lt:peers", ...stale);
-    }
-    return peers;
-  }
-
-  const box = memory();
-  prunePeers(box);
-  return [...box.peers.entries()].map(([id, peer]) => ({
-    id,
-    name: peer.name,
-  }));
+  delete memory().peers[id];
 }
 
 export async function enqueueOffer(offer: OfferMessage): Promise<void> {
@@ -169,4 +173,21 @@ export async function dequeueAnswers(
   const list = box.answers.get(targetId) ?? [];
   box.answers.delete(targetId);
   return list;
+}
+
+/** Single poll: presence + drain inbox (fewer Redis round-trips). */
+export async function pollMailbox(
+  id: string,
+  name: string,
+): Promise<{
+  peers: PeerInfo[];
+  offers: OfferMessage[];
+  answers: AnswerMessage[];
+}> {
+  const peers = await touchAndListPeers(id, name);
+  const [offers, answers] = await Promise.all([
+    dequeueOffers(id),
+    dequeueAnswers(id),
+  ]);
+  return { peers, offers, answers };
 }

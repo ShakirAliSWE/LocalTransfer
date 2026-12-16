@@ -16,6 +16,7 @@ import { downloadBlob, formatBytes, playReceiveSound, unlockAudio } from "@/lib/
 export function TransferApp() {
   const [device, setDevice] = useState<{ id: string; name: string } | null>(null);
   const [connected, setConnected] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [selectedPeerId, setSelectedPeerId] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -125,8 +126,12 @@ export function TransferApp() {
     setDevice(identity);
 
     const client = new HttpSignalingClient("/api/signaling", identity, {
-      onOpen: () => setConnected(true),
+      onOpen: () => {
+        setConnected(true);
+        setConnectionError(null);
+      },
       onClose: () => setConnected(false),
+      onError: (message) => setConnectionError(message),
       onPeers: (next) => {
         setPeers(next);
         setSelectedPeerId((current) => {
@@ -251,6 +256,13 @@ export function TransferApp() {
             {connected ? "Online" : "Connecting…"}
           </div>
         </section>
+
+        {connectionError && !connected && (
+          <aside className="transfer-banner error" role="alert">
+            <strong>Can’t connect</strong>
+            <p>{connectionError}</p>
+          </aside>
+        )}
 
         <div className="panels">
           <section className="panel peers-panel">

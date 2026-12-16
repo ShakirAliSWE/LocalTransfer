@@ -25,7 +25,7 @@ export type SignalingHandlers = {
   onAnswer: (message: AnswerMessage) => void;
   onOpen?: () => void;
   onClose?: () => void;
-  onError?: (error: Event) => void;
+  onError?: (message: string) => void;
 };
 
 export type FileMeta = {

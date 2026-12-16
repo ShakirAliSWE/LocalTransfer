@@ -13,17 +13,17 @@ type PollResponse = {
 
 /**
  * Same-origin HTTP signaling (works on Vercel HTTPS).
- * Polls for peers / offers / answers; heartbeats keep presence alive.
+ * Poll keeps presence alive — no separate heartbeat storm.
  */
 export class HttpSignalingClient {
   private readonly baseUrl: string;
   private readonly device: { id: string; name: string };
   private readonly handlers: SignalingHandlers;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
-  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private intentionalClose = false;
   private seenOffers = new Set<string>();
   private connected = false;
+  private polling = false;
 
   constructor(
     baseUrl: string,
@@ -44,10 +44,13 @@ export class HttpSignalingClient {
         this.handlers.onOpen?.();
         this.startLoops();
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        const message =
+          error instanceof Error ? error.message : "Connection failed";
+        this.handlers.onError?.(message);
         this.handlers.onClose?.();
         if (!this.intentionalClose) {
-          setTimeout(() => this.connect(), 1500);
+          setTimeout(() => this.connect(), 3000);
         }
       });
   }
@@ -56,9 +59,7 @@ export class HttpSignalingClient {
     this.intentionalClose = true;
     this.connected = false;
     if (this.pollTimer) clearInterval(this.pollTimer);
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.pollTimer = null;
-    this.heartbeatTimer = null;
     void fetch(`${this.baseUrl}/leave`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -103,10 +104,7 @@ export class HttpSignalingClient {
 
   private startLoops(): void {
     if (this.pollTimer) clearInterval(this.pollTimer);
-    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-
-    this.pollTimer = setInterval(() => void this.poll(), 1000);
-    this.heartbeatTimer = setInterval(() => void this.join(), 4000);
+    this.pollTimer = setInterval(() => void this.poll(), 2500);
     void this.poll();
   }
 
@@ -117,22 +115,38 @@ export class HttpSignalingClient {
       body: JSON.stringify({ id: this.device.id, name: this.device.name }),
     });
     if (!res.ok) {
-      throw new Error(`join failed: ${res.status}`);
+      let detail = `join failed (${res.status})`;
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body.error) detail = body.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(detail);
     }
   }
 
   private async poll(): Promise<void> {
-    if (this.intentionalClose) return;
+    if (this.intentionalClose || this.polling) return;
+    this.polling = true;
     try {
       const res = await fetch(
         `${this.baseUrl}/poll?id=${encodeURIComponent(this.device.id)}&name=${encodeURIComponent(this.device.name)}`,
         { cache: "no-store" },
       );
       if (!res.ok) {
+        let detail = `poll failed (${res.status})`;
+        try {
+          const body = (await res.json()) as { error?: string };
+          if (body.error) detail = body.error;
+        } catch {
+          // ignore
+        }
         if (this.connected) {
           this.connected = false;
           this.handlers.onClose?.();
         }
+        this.handlers.onError?.(detail);
         return;
       }
 
@@ -154,11 +168,16 @@ export class HttpSignalingClient {
       for (const answer of data.answers) {
         this.handlers.onAnswer(answer);
       }
-    } catch {
+    } catch (error) {
       if (this.connected) {
         this.connected = false;
         this.handlers.onClose?.();
       }
+      this.handlers.onError?.(
+        error instanceof Error ? error.message : "Network error",
+      );
+    } finally {
+      this.polling = false;
     }
   }
 }
