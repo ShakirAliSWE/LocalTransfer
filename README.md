@@ -4,73 +4,82 @@ Same-network P2P file sharing for web (and later mobile/desktop). No PIN — the
 
 ## Stack
 
-- `apps/web` — Next.js + TypeScript + Tailwind UI
-- `apps/signaling` — WebSocket peer discovery + SDP relay
-- `packages/core` — shared signaling client + WebRTC transfer logic
+- `apps/web` — Next.js UI + **same-origin HTTP signaling** (Vercel-ready)
+- `apps/signaling` — optional separate WebSocket server (later / advanced)
+- `packages/core` — WebRTC transfer + signaling clients
 
-Files move peer-to-peer over a WebRTC DataChannel. Signaling never sees file bytes. ICE uses **local candidates only**, so both devices must be on the same LAN.
+Files move peer-to-peer over a WebRTC DataChannel. Signaling only exchanges peer lists and SDP. ICE uses **local candidates only**, so both devices must be on the same Wi‑Fi.
 
-## Quick start
+## Quick start (local)
 
 ```bash
 pnpm install
+pnpm dev:web
+```
+
+Open [http://localhost:3000](http://localhost:3000) in two browser profiles/tabs — they should see each other (in-memory signaling, no Redis needed locally).
+
+```bash
 pnpm dev
 ```
 
-- Web: [http://localhost:3000](http://localhost:3000)
-- Signaling: `ws://localhost:4001`
+Also starts the optional WebSocket signaling server on port `4001` (only if you set `NEXT_PUBLIC_SIGNALING_URL=ws://...`).
 
-### Test on two devices (same Wi‑Fi)
+### Phone on same Wi‑Fi
 
-1. On the machine running `pnpm dev`, note its LAN IP (e.g. `192.168.1.42`).
-2. Point the web app at that host for signaling. Create `apps/web/.env.local`:
+1. Run `pnpm dev:web` on your PC.
+2. Open `http://<your-lan-ip>:3000` on the phone (same Wi‑Fi).
+3. Send a file — chime + auto download.
+
+## Deploy on Vercel (one project)
+
+Signaling runs **inside** the Next.js app (`/api/signaling`). You only deploy `apps/web`.
+
+### 1. Free Redis (Upstash) — required on Vercel
+
+Serverless instances don’t share memory, so production needs Redis:
+
+1. Sign up at [upstash.com](https://upstash.com) (free tier).
+2. Create a Redis database → **REST API**.
+3. Copy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+
+### 2. Import on Vercel
+
+1. [vercel.com/new](https://vercel.com/new) → import `ShakirAliSWE/LocalTransfer`.
+2. **Root Directory:** `apps/web`
+3. Framework: Next.js (auto).
+4. Install / build: use `apps/web/vercel.json` defaults, or:
+   - Install: `cd ../.. && pnpm install`
+   - Build: `pnpm build`
+5. Environment variables:
 
 ```env
-NEXT_PUBLIC_SIGNALING_URL=ws://192.168.1.42:4001
+UPSTASH_REDIS_REST_URL=...
+UPSTASH_REDIS_REST_TOKEN=...
 ```
 
-3. Restart `pnpm dev`.
-4. Open `http://192.168.1.42:3000` on both devices (phone + laptop).
-5. Both should appear under **Nearby**. Send a file — the other device chimes and downloads automatically.
+Do **not** set `NEXT_PUBLIC_SIGNALING_URL` (leave empty so the app uses `/api/signaling`).
 
-> Phone browsers need the computer’s LAN IP, not `localhost`.
+6. Deploy. Open the Vercel URL on two devices on the **same Wi‑Fi** and transfer.
 
 ## Scripts
 
 | Command | Description |
 | --- | --- |
-| `pnpm dev` | Signaling + Next.js together |
-| `pnpm dev:web` | Web only |
-| `pnpm dev:signaling` | Signaling only |
+| `pnpm dev:web` | Next.js only (recommended) |
+| `pnpm dev` | Web + optional WS signaling |
 | `pnpm build` | Production web build |
 
-## Deploy signaling on Render (free)
+## Optional: separate WebSocket signaling later
 
-1. Push this repo to GitHub.
-2. In [Render](https://dashboard.render.com) → **New** → **Web Service** → connect the repo.
-3. Settings:
-   - **Root Directory:** `apps/signaling`
-   - **Runtime:** Node
-   - **Build Command:** `npm install`
-   - **Start Command:** `npm start`
-   - **Instance type:** Free
-4. Deploy. You’ll get a URL like `https://localtransfer-signaling.onrender.com`.
-5. WebSocket URL for the app:
+Set:
 
 ```env
-NEXT_PUBLIC_SIGNALING_URL=wss://localtransfer-signaling.onrender.com
+NEXT_PUBLIC_SIGNALING_URL=wss://your-signaling.example.com
 ```
 
-Put that in `apps/web/.env.local` (local) and in Vercel env (if you host the UI there).
-
-> Free Render services **sleep after ~15 min** idle. First connect can take 30–60s to wake.
-
-Optional: repo root has `render.yaml` — you can also use **Blueprint** deploy from the dashboard.
+and run `apps/signaling` on a VPS/Tunnel. Until then, same-origin HTTP signaling is enough.
 
 ## Future native apps
 
-`packages/core` is framework-free. Next steps when you want APK / desktop:
-
-1. Enable static export in `apps/web` (`output: "export"`).
-2. Wrap with **Capacitor** (Android/iOS) or **Tauri** (desktop).
-3. Optionally replace WebSocket discovery with native mDNS later — keep the WebRTC transfer layer.
+`packages/core` is framework-free. Later: Capacitor (APK) / Tauri (desktop) around the web UI.
