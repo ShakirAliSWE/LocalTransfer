@@ -16,7 +16,7 @@ Copy `.env.example` → `.env.local` and add Upstash keys (recommended).
 ## Deploy on Vercel
 
 1. Free Redis: [upstash.com](https://upstash.com) → REST URL + TOKEN
-2. Import this repo (Root Directory = project root, default)
+2. Import this repo — **Root Directory** leave as `.` (not `apps/web`)
 3. Env vars:
 
 ```env

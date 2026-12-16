@@ -94,11 +94,11 @@ export async function removePeer(id: string): Promise<void> {
   const r = redis();
   if (r) {
     const raw = await r.get<PresenceMap | string>("lt:presence");
-    let peers: PresenceMap =
+    const peers: PresenceMap =
       typeof raw === "string"
         ? (JSON.parse(raw) as PresenceMap)
         : raw && typeof raw === "object"
-          ? raw
+          ? { ...raw }
           : {};
     delete peers[id];
     await r.set("lt:presence", peers, { ex: 30 });
